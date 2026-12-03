@@ -59,7 +59,7 @@ export function createWorld(track, random) {
       lapStartTime: 0, lastLapMs: 0, bestLapMs: 0,
       finished: false, finishMs: 0,
       position: index + 1,
-      offTrack: false, drifting: false,
+      offTrack: false, drifting: false, wasDrifting: false,
       steer: 0, throttle: 0,
     });
   }
@@ -80,6 +80,10 @@ export function createWorld(track, random) {
     player: cars[0],
     winner: null,
     goAnnounced: false,
+    /** Camera-juice level, 0..1: raised by player impacts and hard drift
+    // entries, decayed in step(); the renderer turns it into a subtle
+    // camera bump. Purely cosmetic — physics never reads it. */
+    impact: 0,
   };
 
   function placeOnGrid() {
@@ -219,10 +223,20 @@ export function createWorld(track, random) {
     if (car.offTrack && Math.abs(car.speed) > 60 && random() < 0.5) {
       spawnParticle(car.x - forwardX * 14, car.y - forwardY * 14, -car.vx * 0.1 + (random() - 0.5) * 40, -car.vy * 0.1 + (random() - 0.5) * 40, 0.5 + random() * 0.4, 5 + random() * 5, 1);
     }
+    if (car.drifting && !car.wasDrifting && car === state.player) {
+      // A hard drift entry earns a small camera bump (see state.impact).
+      state.impact = Math.max(state.impact, 0.3);
+    }
+    car.wasDrifting = car.drifting;
     if (car.drifting) {
       const backX = car.x - forwardX * (CAR.length / 2);
       const backY = car.y - forwardY * (CAR.length / 2);
-      spawnParticle(backX, backY, -car.vx * 0.08 + (random() - 0.5) * 30, -car.vy * 0.08 + (random() - 0.5) * 30, 0.4 + random() * 0.3, 6 + random() * 6, 0);
+      // Drift smoke lingers longer the harder the slide: a fast, wide
+      // drift leaves a hanging cloud that reads as arcade polish in
+      // stills, instead of puffs that vanish the moment they spawn.
+      const slip = Math.min(1, Math.abs(car.lateralSpeed) / 320);
+      const smokeLife = 0.55 + random() * 0.35 + slip * 0.45;
+      spawnParticle(backX, backY, -car.vx * 0.08 + (random() - 0.5) * 30, -car.vy * 0.08 + (random() - 0.5) * 30, smokeLife, 6 + random() * 6, 0);
       addSkid(prevX - forwardX * 12, prevY - forwardY * 12, car.x - forwardX * 12, car.y - forwardY * 12);
     }
 
@@ -268,6 +282,10 @@ export function createWorld(track, random) {
           const tap = 24;
           a.vx -= nx * tap; a.vy -= ny * tap;
           b.vx += nx * tap; b.vy += ny * tap;
+          if (a === state.player || b === state.player) {
+            // A solid knock against the player bumps the camera.
+            state.impact = Math.min(1, state.impact + 0.35 + push * 0.04);
+          }
         }
       }
     }
@@ -280,8 +298,12 @@ export function createWorld(track, random) {
       if (p.life <= 0) { p.active = false; continue; }
       p.x += p.vx * dt;
       p.y += p.vy * dt;
-      p.vx *= 1 - 1.6 * dt;
-      p.vy *= 1 - 1.6 * dt;
+      // Smoke (kind 0) hangs in the air: it keeps most of its drift
+      // velocity while it fades, so a drift leaves a trailing cloud.
+      // Dust (kind 1) settles faster.
+      const drag = p.kind === 0 ? 0.9 : 1.6;
+      p.vx *= 1 - drag * dt;
+      p.vy *= 1 - drag * dt;
     }
     for (const s of skids) {
       if (!s.active) continue;
@@ -296,6 +318,7 @@ export function createWorld(track, random) {
    */
   function step(dt, drive) {
     let events = 0;
+    state.impact = Math.max(0, state.impact - dt * 2.4);
     if (state.phase === PHASE_COUNTDOWN) {
       state.countdown -= dt;
       if (state.countdown <= 0) {

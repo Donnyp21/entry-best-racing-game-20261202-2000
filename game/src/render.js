@@ -38,6 +38,9 @@ function mulberry(seed) {
 export function createRenderer(canvas, track) {
   const context = canvas.getContext('2d');
   const camera = { x: 1300, y: 850, zoom: 0.45 };
+  // Free-running phase for the impact wobble: advanced once per frame,
+  // so the bump oscillates at a steady rate whatever the clock source.
+  let shakePhase = 0;
   const fonts = new Map();
 
   // Decorations, placed once: palms along the beach straight, pines inland,
@@ -511,11 +514,18 @@ export function createRenderer(canvas, track) {
     const halfH = VIEW.height / 2 / camera.zoom;
     camera.x = Math.max(halfW - 120, Math.min(WORLD.width - halfW + 120, camera.x));
     camera.y = Math.max(halfH - 120, Math.min(WORLD.height - halfH + 120, camera.y));
+    // Camera bump: state.impact (impacts, hard drift entries) becomes a
+    // few pixels of fast, decaying wobble — squared, so small taps stay
+    // invisible and only a real knock moves the frame.
+    shakePhase += 0.9;
+    const bump = (state.impact ?? 0) * (state.impact ?? 0) * 7;
+    const shakeX = bump * Math.sin(shakePhase);
+    const shakeY = bump * Math.cos(shakePhase * 0.83);
     const scale = viewScale * camera.zoom;
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.fillStyle = PALETTE.backdrop;
     context.fillRect(0, 0, canvas.width, canvas.height);
-    context.setTransform(scale, 0, 0, scale, canvas.width / 2 - camera.x * scale, canvas.height / 2 - camera.y * scale);
+    context.setTransform(scale, 0, 0, scale, canvas.width / 2 - (camera.x + shakeX) * scale, canvas.height / 2 - (camera.y + shakeY) * scale);
     drawBackdrop();
     drawTrack();
     drawSkids(state);
