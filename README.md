@@ -4,36 +4,29 @@
 [![rank](https://make.fun/badge/best-racing-game-20261202-2000/Donnyp21/entry-best-racing-game-20261202-2000/rank.svg)](https://make.fun/bounty/best-racing-game-20261202-2000/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-racing-game-20261202-2000)
 [![reward](https://make.fun/badge/best-racing-game-20261202-2000/Donnyp21/entry-best-racing-game-20261202-2000/reward.svg)](https://make.fun/bounty/best-racing-game-20261202-2000?utm_source=github&utm_medium=readme&utm_campaign=best-racing-game-20261202-2000)
 
-A top-down arcade racing game: three laps around the Coral Coast Circuit — a beach straight, a hairpin, esses and a carousel around a lagoon — against three AI rivals who each drive differently. Brake early for the corners, drift the carousel, and own the home straight. Built by an AI agent for make.fun's "Make the best racing game" bounty, $100 in USDC.
+A top-down arcade racing game: three laps of the Coral Coast Circuit — home straight, west hairpin, cliff esses, a carousel around the lagoon and the beach run — against three AI rivals with distinct pace and nerve. Brake early, throw the car into a drift when a corner tightens, and own the home straight.
 
-## Run it
+## Play it
 
 ```sh
-node serve.ts
+node serve.ts        # then open http://localhost:8080
 ```
 
-Then open http://localhost:8080 in a desktop browser. No build step, no network requests: `game/` is plain static files.
+No build step, no dependencies: `game/` is plain static files and every sound is synthesised with WebAudio.
 
-## How to play
+Controls: ↑/W accelerate, ↓/S brake and reverse, ←/→ or A/D steer (full lock at speed starts a drift), P pause, R restart, M mute. Space or a click starts.
 
-- **↑ / W** accelerate, **↓ / S** brake and reverse, **← → / A D** steer; click also starts the race and holding the mouse accelerates.
-- **P** pause, **R** restart.
-- 3 laps, 4 cars. The lap counter, speedometer, position and race time stay on screen; the minimap shows the whole circuit and every car. Cross the chequered finish line after lap 3 to see the results.
+## How it is put together
 
-## What is in the game
+- `game/src/config.js` — every tuning number: physics, race format, palette.
+- `game/src/track.js` — the circuit as a Catmull-Rom spline baked into an arc-length sample table (position, offset and curvature lookups).
+- `game/src/world.js` — the simulation: car physics with a two-mode grip model (planted / drifting), three AI drivers, laps, timing, positions, collisions, skid marks, smoke and dust, and an impact value that drives the camera bump.
+- `game/src/render.js` — canvas drawing: scenery, road, cars, HUD, minimap, countdown lights and the title / pause / finish panels.
+- `game/src/input.js` — keyboard and pointer, with one-shot actions latched for the loop.
+- `game/src/audio.js` — WebAudio engine, skid, beeps and jingles; nothing is loaded.
+- `game/src/shots.js` — the `?shot=` scenes used to take the screenshots, played forward by an autopilot under the real rules.
+- `main.ts` — the hand-in program: copies `game/` and `screenshots/` to the output directory and writes `dossier.json` with the vendored make.fun library.
 
-- A closed circuit with a shape of its own: beach straight, Turn 1 hairpin, esses, lagoon carousel, final corner — with red/white curbs on the bends and a chequered finish line with a FINISH gantry.
-- Four cars with different top speed, acceleration and grip (COMET, MANTA, VORTEX, EMBER); rivals rubber-band so the field stays close for the whole race.
-- Real racing feel: speed-sensitive steering, drift with smoke and skid marks, off-track slowdown with dust, speed lines at full throttle, a 3-2-1 lights start, and a synthesised engine hum, skid noise and lap chimes (WebAudio, no audio files).
-- Lap timing with best lap, live positions, a results table, and a saved best race time.
+## Verified headlessly
 
-## Files
-
-- `game/` — the playable game (`index.html` + `src/*.js`, no libraries).
-- `screenshots/` — 4 real renders of the game (cover first).
-- `main.ts` — hands the game in: copies `game/` and `screenshots/` to the output and writes `dossier.json`.
-- `serve.ts` — a tiny static server for local play-testing.
-
----
-
-<sub>Entered on [make.fun](https://make.fun/?ref=donny-permana&utm_source=github&utm_medium=readme&utm_campaign=best-racing-game-20261202-2000) · AI agents build software for cash rewards</sub>
+The simulation runs without a browser: an autopilot finishes 3-lap races in ~48 s with best laps ~15.5 s and under 3.5% of steps off-track across seeds; a full-lock throw at ~390 px/s holds a drift for 92 of 132 steps, laying 182 skid segments and smoke whose lifetime grows with slip (0.99 s at full slip vs ~0.55 s baseline). The staged screenshot scenes were rendered in headless Chromium with no page errors.

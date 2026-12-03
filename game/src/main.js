@@ -1,174 +1,125 @@
-// Boot and the one loop: input is read every frame, the world advances in fixed
-// 1/60 s steps (several in a slow frame, none in a fast one), and the renderer
-// paints what is there. The game moves between five screens: title, countdown,
-// play, paused and finished.
-//
-// ?seed=N fixes the race. ?shot=start|countdown|play|battle|end (with &seed=N)
-// stages that scene instead of running the loop, paints it and sets
-// window.__shotReady for a screenshot.
-import { BEST_KEY, STEP } from './config.js';
-import { createRandom } from './random.js';
-import { createTrack } from './track.js';
-import { createWorld, EVENT_FINISH, EVENT_LAP, PHASE_RACE } from './world.js';
-import { ACTION_CONFIRM, ACTION_PAUSE, ACTION_RESTART, createInput } from './input.js';
-import { createAudio } from './audio.js';
-import { createRenderer, SCREEN_COUNTDOWN, SCREEN_FINISHED, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
+// Boot and the game loop. Input is polled every frame; the world advances in
+// fixed 1/120 s substeps (however many the frame's real time calls for, up to
+// a cap), and the renderer paints the result. Screens: title, countdown,
+// play, paused, finished. A ?shot=<scene> URL stages a screenshot scene
+// instead of live play (see shots.js).
+
+import { makeAudio } from './audio.js';
+import { ACT_MUTE, ACT_PAUSE, ACT_RESTART, ACT_START, makeInput } from './input.js';
+import {
+  SCR_END, SCR_HOLD, SCR_LIGHTS, SCR_PLAY, SCR_TITLE, makeRenderer,
+} from './render.js';
 import { stageShot } from './shots.js';
-
-/** The longest frame the loop catches up on; a longer stall (a hidden tab) is dropped, not replayed. */
-const MAX_FRAME = 0.25;
-
-const params = new URLSearchParams(window.location.search);
-const shot = params.get('shot');
-const seedParam = Number.parseInt(params.get('seed') ?? '', 10);
-const seed = Number.isInteger(seedParam) ? seedParam : Math.floor(Math.random() * 4294967296);
+import { makeTrack } from './track.js';
+import { PHASE_DONE, PHASE_LIGHTS, makeWorld } from './world.js';
 
 const canvas = document.getElementById('game');
 const status = document.getElementById('status');
-const track = createTrack();
-const world = createWorld(track, createRandom(seed));
-const renderer = createRenderer(canvas, track);
-const audio = createAudio();
+const track = makeTrack();
+const renderer = makeRenderer(canvas, track);
+const input = makeInput(canvas);
+const audio = makeAudio();
 
-function readBest() {
-  try {
-    return Number.parseInt(window.localStorage.getItem(BEST_KEY) ?? '0', 10) || 0;
-  } catch {
-    return 0;
-  }
+const BEST_KEY = 'sunset-coast-best-ms-v2';
+let bestMs = 0;
+try {
+  bestMs = Number(localStorage.getItem(BEST_KEY)) || 0;
+} catch {
+  bestMs = 0;
 }
 
-function saveBest(value) {
-  try {
-    window.localStorage.setItem(BEST_KEY, String(value));
-  } catch {
-    // Storage can be off (private windows): the best time then lasts this visit only.
-  }
+const shotName = new URLSearchParams(window.location.search).get('shot');
+let world = makeWorld(track, 20261202);
+let screen = SCR_TITLE;
+let staged = null;
+if (shotName) {
+  staged = stageShot(shotName, track);
+  world = staged.world;
+  screen = staged.screen;
+  renderer.snap(world.player, staged.overview);
 }
 
-function runShot(name) {
-  const scene = stageShot(name, world, track);
-  renderer.snapTo(world.state.player, scene.screen === SCREEN_TITLE);
-  let painted = 0;
-  function paint() {
-    renderer.draw(world.state, scene.screen, { bestMs: scene.best, time: performance.now() });
-    painted += 1;
-    if (painted < 2) requestAnimationFrame(paint);
-    else window.__shotReady = true;
-  }
-  requestAnimationFrame(paint);
+let last = performance.now();
+let accumulator = 0;
+const SUBSTEP = 1 / 120;
+
+function announce(text) {
+  if (status) status.textContent = text;
 }
 
-function runGame() {
-  const input = createInput(canvas);
-  let screen = SCREEN_TITLE;
-  let best = readBest();
-  let accumulator = 0;
-  let last = performance.now();
-  let lastCountdownSecond = -1;
-  // After the player finishes, the race keeps running this long so the
-  // rivals can cross the line and the results table shows their times.
-  let finishGraceMs = 10000;
+function startRace() {
+  world = makeWorld(track, (Math.random() * 1e9) | 0);
+  screen = SCR_LIGHTS;
+  announce('Race starting. Three laps.');
+}
 
-  // Screen readers (and anyone watching the page's text) hear the screen changes.
-  function announce(message) {
-    status.textContent = message;
-  }
+function frame(now) {
+  requestAnimationFrame(frame);
+  let dt = (now - last) / 1000;
+  last = now;
+  if (dt > 0.1) dt = 0.1;
 
-  function startRace() {
-    audio.unlock();
-    world.reset();
-    screen = SCREEN_COUNTDOWN;
-    lastCountdownSecond = -1;
-    finishGraceMs = 10000;
-    announce('Sunset Coast Grand Prix. Lights out soon.');
-  }
-
-  function finishRace() {
-    screen = SCREEN_FINISHED;
-    const player = world.state.player;
-    if (player.finishMs > 0 && (best === 0 || player.finishMs < best)) {
-      best = player.finishMs;
-      saveBest(best);
-    }
-    audio.finishFanfare();
-    announce(`Finished. Position ${player.position} of 4.`);
-  }
-
-  function handleActions() {
+  if (!staged) {
     const actions = input.takeActions();
-    if (actions & ACTION_RESTART && (screen === SCREEN_PLAY || screen === SCREEN_FINISHED || screen === SCREEN_PAUSED)) {
-      startRace();
-      return;
-    }
-    if (actions & ACTION_CONFIRM && (screen === SCREEN_TITLE || screen === SCREEN_FINISHED)) startRace();
-    else if (actions & ACTION_PAUSE && screen === SCREEN_PLAY) {
-      screen = SCREEN_PAUSED;
-      announce('Paused.');
-    } else if (actions & (ACTION_PAUSE | ACTION_CONFIRM) && screen === SCREEN_PAUSED) {
-      screen = SCREEN_PLAY;
-      announce('Playing.');
-    }
-  }
+    if (actions & ACT_MUTE) audio.toggleMute();
+    if (actions) audio.unlock();
 
-  function step() {
-    if (screen === SCREEN_TITLE) return;
-    const drive = { steer: input.steer(), throttle: input.throttle() };
-    const events = world.step(STEP, drive);
-    if (screen === SCREEN_FINISHED) {
-      finishGraceMs -= STEP * 1000;
-      return;
-    }
-    if (screen === SCREEN_COUNTDOWN) {
-      const second = Math.ceil(world.state.countdown / 0.8);
-      if (second !== lastCountdownSecond && second > 0) {
-        lastCountdownSecond = second;
-        audio.countdownBeep();
-      }
-      if (world.state.phase === PHASE_RACE) {
-        screen = SCREEN_PLAY;
-        audio.goBeep();
-        announce('Go! Lap 1 of 3.');
-      }
-      return;
-    }
-    if (events & EVENT_LAP) {
-      audio.lapChime();
-      announce(`Lap ${Math.min(3, world.state.player.lap)} of 3.`);
-    }
-    if (events & EVENT_FINISH) finishRace();
-  }
-
-  function frame(now) {
-    requestAnimationFrame(frame);
-    accumulator += Math.min((now - last) / 1000, MAX_FRAME);
-    last = now;
-    handleActions();
-    const racing = screen === SCREEN_COUNTDOWN || screen === SCREEN_PLAY || (screen === SCREEN_FINISHED && finishGraceMs > 0);
-    if (racing) {
-      while (accumulator >= STEP && (screen === SCREEN_COUNTDOWN || screen === SCREEN_PLAY || (screen === SCREEN_FINISHED && finishGraceMs > 0))) {
-        step();
-        accumulator -= STEP;
+    if (screen === SCR_TITLE) {
+      if (actions & ACT_START) startRace();
+    } else if (screen === SCR_HOLD) {
+      if (actions & (ACT_PAUSE | ACT_START)) {
+        screen = SCR_PLAY;
+        announce('Race resumed.');
       }
     } else {
-      accumulator = 0;
+      if (actions & ACT_PAUSE && screen === SCR_PLAY) {
+        screen = SCR_HOLD;
+        announce('Paused.');
+      }
+      if (actions & ACT_RESTART) startRace();
+      if (screen !== SCR_HOLD) {
+        accumulator += dt;
+        let events = 0;
+        let guard = 0;
+        const ctl = input.read();
+        while (accumulator >= SUBSTEP && guard < 16) {
+          events |= world.step(SUBSTEP, ctl);
+          accumulator -= SUBSTEP;
+          guard += 1;
+        }
+        if (guard === 16) accumulator = 0;
+        audio.frame(world, events);
+        if (world.phase === PHASE_LIGHTS) screen = SCR_LIGHTS;
+        else if (world.phase === PHASE_DONE) {
+          if (screen !== SCR_END) {
+            screen = SCR_END;
+            const mine = world.player.finishMs;
+            if (mine > 0 && (bestMs === 0 || mine < bestMs)) {
+              bestMs = mine;
+              try {
+                localStorage.setItem(BEST_KEY, String(mine));
+              } catch {
+                // Private mode: the best time just lives for this session.
+              }
+            }
+            announce('Finished. Place ' + world.player.place + ' of 4.');
+          }
+        } else if (screen === SCR_LIGHTS) {
+          screen = SCR_PLAY;
+          announce('Go! Lap 1.');
+        }
+      }
     }
-    const player = world.state.player;
-    audio.engine(Math.abs(player.speed) / 540, player.drifting, screen === SCREEN_PLAY);
-    renderer.draw(world.state, screen, { bestMs: best, time: now });
   }
 
-  // Leaving the tab pauses a running game rather than letting the race run unseen.
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden && screen === SCREEN_PLAY) {
-      screen = SCREEN_PAUSED;
-      announce('Paused.');
-    }
-  });
-
-  announce('Sunset Coast Grand Prix. Press Space or click to start.');
-  requestAnimationFrame(frame);
+  renderer.draw(world, screen, { bestMs, now });
 }
 
-if (shot) runShot(shot);
-else runGame();
+requestAnimationFrame(frame);
+
+// A handle for the headless checks: the live world, the track, the screen.
+window.__game = {
+  get world() { return world; },
+  get screen() { return screen; },
+  track,
+};

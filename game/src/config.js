@@ -1,122 +1,65 @@
-// Every tuning number, colour and car in one place. The world is a fixed
-// 2600x1700 circuit; the renderer follows the player's car with a camera, so
-// no rule below depends on the screen size.
-export const WORLD = { width: 2600, height: 1700 };
-export const VIEW = { width: 1280, height: 720 };
+// Sunset Coast Grand Prix — shared tuning numbers.
+// Everything the other modules need lives here so the feel of the game can be
+// adjusted in one place: world size, car physics, race format, colours.
 
-/** The simulation's fixed step, in seconds: 60 updates a second whatever the display's rate. */
-export const STEP = 1 / 60;
+export const WORLD_W = 2600;
+export const WORLD_H = 1700;
+export const VIEW_W = 1280;
+export const VIEW_H = 720;
 
-/** Laps that win the race. */
-export const RACE_LAPS = 3;
+export const ROAD_HALF = 46;          // half the asphalt width, px
+export const LAPS_TO_WIN = 3;
+export const RACERS = 4;
 
-/** Half the asphalt's width, in world pixels. */
-export const TRACK_HALF_WIDTH = 48;
+export const CAR_LEN = 34;
+export const CAR_WID = 18;
 
-/** The Coral Coast Circuit: control points of the closed centreline, in order.
-// The start/finish straight runs along the beach at the bottom; Turn 1 is the
-// hairpin at the right; the esses climb to the carousel around the lagoon;
-// the last corner drops back onto the straight. Sections stay well apart so
-// the nearest-point lookup never jumps across the track. */
-export const TRACK_POINTS = [
-  [1350, 1400],
-  [1800, 1400],
-  [2250, 1350],
-  [2430, 1150],
-  [2380, 880],
-  [2150, 720],
-  [1850, 780],
-  [1600, 640],
-  [1450, 420],
-  [1200, 280],
-  [850, 260],
-  [600, 420],
-  [650, 700],
-  [900, 820],
-  [950, 1050],
-  [780, 1160],
-  [756, 1199],
-  [744, 1244],
-  [747, 1290],
-  [763, 1333],
-  [791, 1369],
-  [829, 1395],
-  [873, 1409],
-  [919, 1409],
-  [1100, 1400],
-];
-
-/** Samples along the centreline spline; more samples, smoother racing line. */
-export const TRACK_SAMPLES = 720;
-
-/** Pixels of world shown per screen pixel at the default zoom. */
-export const CAMERA_ZOOM = 1.0;
-
-/** Displayed km/h per world pixel per second of speed. */
-export const KMH_PER_PX = 0.45;
-
-export const CAR = {
-  length: 34,
-  width: 18,
-  accel: 430,
-  brake: 760,
-  reverseAccel: 220,
-  maxSpeed: 540,
-  maxReverse: 140,
-  /** Steering radians per second at full lock, scaled by speed in world.js. */
-  steerRate: 3.4,
-  /** How much steering fades at top speed (keeps fast corners drivable). */
-  steerFade: 0.25,
-  /** How much of the velocity follows the heading each step (1 = kart grip). */
-  grip: 0.86,
-  offTrackGrip: 0.55,
-  offTrackMaxSpeed: 210,
+// Car physics, per second unless noted. Tuned so a clean lap takes ~15 s and
+// the whole 3-lap race lands near 45 s.
+export const PHYS = {
+  topSpeed: 540,        // px/s forward
+  reverseTop: 160,      // px/s backwards
+  throttle: 300,        // px/s^2 under power
+  brakePower: 520,      // px/s^2 on the brake pedal
+  dragQuad: 0.35,       // quadratic drag coefficient
+  dragRoll: 12,         // constant rolling drag, px/s^2
+  steerRate: 2.6,       // rad/s at full lock, before speed scaling
+  gripRoad: 9.0,        // lateral grip on asphalt, 1/s
+  gripDrift: 2.1,       // lateral grip while drifting, 1/s
+  driftSlip: 0.38,      // rear slip angle held in a drift, rad
+  driftMinSpeed: 240,   // drifting needs at least this much pace
+  dirtDrag: 2.6,        // extra drag multiplier off the asphalt
+  dirtTop: 170,         // off-track speed cap, px/s
+  wallBounce: 0.35,     // how much speed survives being pushed back on track
 };
 
-/** The four cars on the grid. The player drives COMET; each rival has its own
-// top speed, acceleration and grip, so they play differently. */
-export const CARS = [
-  { name: 'COMET', color: '#ff8c1a', dark: '#c25e00', topSpeed: 540, accel: 430, grip: 0.86, skill: 0.97, player: true },
-  { name: 'MANTA', color: '#19c2b8', dark: '#0a7d78', topSpeed: 562, accel: 390, grip: 0.82, skill: 0.96, player: false },
-  { name: 'VORTEX', color: '#9b5cff', dark: '#5f2fb0', topSpeed: 528, accel: 430, grip: 0.92, skill: 0.95, player: false },
-  { name: 'EMBER', color: '#ff3d5e', dark: '#b31230', topSpeed: 548, accel: 470, grip: 0.84, skill: 0.94, player: false },
-];
+export const LIGHTS = { count: 3, each: 0.8 };   // countdown: 3 lights, 0.8 s apart
+export const CAM_ZOOM = 0.62;
+export const PX_TO_KMH = 0.16;                  // display-only speed conversion
 
-/** Rubber-banding: rivals behind the player gain speed, rivals ahead lose a little,
-// so the field stays close for the whole race. */
-export const RUBBER_BAND = { behindBonus: 0.09, aheadPenalty: 0.05, perMetre: 0.00012 };
-
-export const COUNTDOWN = { lights: 3, lightSeconds: 0.8, goSeconds: 0.6 };
-
-export const PALETTE = {
-  backdrop: '#0d1b2e',
-  sand: '#e8cf9a',
-  sea: '#1b6f8f',
-  seaDeep: '#155a75',
-  grass: '#3f7d3a',
-  grassDark: '#356b31',
-  lagoon: '#2fa8c9',
-  asphalt: '#3a3f47',
-  asphaltEdge: '#2c3038',
-  curbRed: '#e8443c',
-  curbWhite: '#f2ede2',
-  lineWhite: '#e8e8e8',
-  lineYellow: '#ffd23e',
-  tree: '#2e7d32',
-  treeDark: '#256b29',
-  trunk: '#6d4c2f',
-  hud: '#101820',
-  hudPanel: 'rgba(10, 18, 28, 0.94)',
-  text: '#f4f7f5',
-  muted: '#aebac2',
-  accent: '#ffd23e',
-  player: '#ff8c1a',
-  smoke: 'rgba(230, 230, 225, 0.55)',
-  dust: 'rgba(214, 190, 140, 0.6)',
-  speedLine: 'rgba(255, 255, 255, 0.22)',
+export const INK = {
+  sky: '#1d1420',        // letterbox behind the world
+  grass: '#4d7c43',
+  grassDark: '#426c39',
+  sea: '#2e6f8e',
+  seaDeep: '#276078',
+  sand: '#e3cf9f',
+  lagoon: '#3f87a8',
+  road: '#3d3a40',
+  edgeLine: '#f2ead8',
+  centreLine: '#e8b64c',
+  curbA: '#c33d2e',
+  curbB: '#f5f1e6',
+  trunk: '#6d4c33',
+  leaf: '#2f6132',
+  leafDark: '#265128',
+  hudFace: 'rgba(16, 14, 22, 0.78)',
+  hudText: '#fdf6e3',
+  hudDim: '#b8ab8f',
+  accent: '#ffb454',
+  go: '#3ddc84',
+  warn: '#ff8a5c',
+  streak: 'rgba(255, 244, 214, 0.5)',
 };
 
-export const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
-
-/** Where the best race time is kept between visits (this browser only). */
-export const BEST_KEY = 'sunset-coast-grand-prix.best-ms';
+export const FONT_STACK = "'Segoe UI', 'Trebuchet MS', Verdana, sans-serif";
